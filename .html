@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <title>Blackjack – Mit verdeckter Dealer-Karte</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <style>
+    body { background: #0b6623; font-family: sans-serif; color: white; text-align: center; }
+    .chip-minus {
+      position: absolute;
+      bottom: 0px;
+      right: 0px;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: none;
+      cursor: pointer;
+      background: #d9534f;
+      color: #fff;
+      font-weight: bold;
+      font-size: 14px;
+      line-height: 22px;
+      text-align: center;
+      z-index: 5;
+    }
+    .hand { margin: 10px; }
+    .card { display:inline-block; padding:10px; margin:5px; background:white; color:black; border-radius:6px; min-width:40px; }
+    .back { display:inline-block; padding:10px; margin:5px; background:#444; border-radius:6px; min-width:40px; color:#444; }
+    .controls { margin: 20px; }
+    button { margin: 5px; padding: 10px 20px; font-size: 16px; border-radius: 8px; cursor: pointer; }
+    .start-btn { background: #ffe04c; border: none; }
+  </style>
+</head>
+<body>
+  <h1>Blackjack</h1>
+  <div class="moneybar" id="moneybar"></div>
+  <div id="app"></div>
+  <footer>
+    <span style="color:#ffe04c;">Made with ♥ by Copilot</span>
+  </footer>
+
+  <script>
+    // --- Spielzustand ---
+    let state = {
+      deck: initialDeck(),
+      playerHand: [],
+      dealerHand: [],
+      bet: 0,
+      amount: 1000,
+      gameState: "betting",
+      message: "",
+    };
+
+    const betValues = [5, 10, 20, 50, 100, 500];
+    const minBet = 5; // Mindest-Einsatz
+
+    // --- Render Funktion ---
+    function render() {
+      document.getElementById('moneybar').textContent = `Guthaben: $${state.amount}`;
+      const app = document.getElementById('app');
+      app.innerHTML = "";
+
+      // Nachricht anzeigen
+      if (state.message) {
+        const msg = document.createElement("h2");
+        msg.textContent = state.message;
+        app.appendChild(msg);
+      }
+
+      // Dealer Hand
+      if (state.dealerHand.length > 0) {
+        const dealerDiv = document.createElement("div");
+        dealerDiv.className = "hand";
+        dealerDiv.innerHTML = "<h3>Dealer</h3>";
+
+        if (state.gameState === "playing") {
+          // Erste Karte offen, zweite verdeckt
+          dealerDiv.innerHTML += `<span class="card">${state.dealerHand[0].value}${state.dealerHand[0].suit}</span>`;
+          dealerDiv.innerHTML += `<span class="back">??</span>`;
+        } else {
+          // Alle Karten offen
+          state.dealerHand.forEach(c => {
+            dealerDiv.innerHTML += `<span class="card">${c.value}${c.suit}</span>`;
+          });
+          dealerDiv.innerHTML += `<div>Wert: ${getHandValue(state.dealerHand)}</div>`;
+        }
+
+        app.appendChild(dealerDiv);
+      }
+
+      // Spieler Hand
+      if (state.playerHand.length > 0) {
+        const playerDiv = document.createElement("div");
+        playerDiv.className = "hand";
+        playerDiv.innerHTML = "<h3>Du</h3>";
+        state.playerHand.forEach(c => {
+          playerDiv.innerHTML += `<span class="card">${c.value}${c.suit}</span>`;
+        });
+        playerDiv.innerHTML += `<div>Wert: ${getHandValue(state.playerHand)}</div>`;
+        app.appendChild(playerDiv);
+      }
+
+      // Einsatz-Bereich
+      const betDiv = document.createElement('div');
+      betDiv.className = "bet-section";
+      betDiv.innerHTML = `<div class="your-bet">Dein Einsatz: <strong>$${state.bet}</strong></div>`;
+
+      if(state.gameState === "betting") {
+        const bubbleRow = document.createElement('div');
+        bubbleRow.className = "bubble-row";
+        betValues.forEach(val => {
+          const btn = document.createElement('div');
+          btn.className = "bubble-btn";
+          btn.innerHTML = getChipSVG(val);
+
+          // Plus (Chip selbst)
+          btn.onclick = () => {
+            if (state.amount - state.bet >= val) {
+              state.bet += val;
+              render();
+            }
+          };
+
+          // Minus-Knopf
+          const minusBtn = document.createElement('button');
+          minusBtn.className = "chip-minus";
+          minusBtn.textContent = "–";
+          minusBtn.onclick = (e) => {
+            e.stopPropagation();
+            if (state.bet - val >= 0) {
+              state.bet -= val;
+              render();
+            }
+          };
+          btn.appendChild(minusBtn);
+
+          bubbleRow.appendChild(btn);
+        });
+        betDiv.appendChild(bubbleRow);
+
+        // Start Button
+        const startBtn = document.createElement('button');
+        startBtn.className = "start-btn";
+        startBtn.textContent = "Karten geben!";
+        startBtn.disabled = state.bet < minBet;
+        startBtn.onclick = () => startGame();
+        betDiv.appendChild(startBtn);
+      }
+
+      if (state.gameState === "playing") {
+        const controls = document.createElement("div");
+        controls.className = "controls";
+        const hitBtn = document.createElement("button");
+        hitBtn.textContent = "Hit";
+        hitBtn.onclick = () => {
+          state.playerHand.push(state.deck.pop());
+          if (getHandValue(state.playerHand) > 21) {
+            state.amount = Math.max(0, state.amount - state.bet);
+            state.gameState = "finished";
+            state.message = "Überkauft! 💥";
+          }
+          render();
+        };
+        const standBtn = document.createElement("button");
+        standBtn.textContent = "Stand";
+        standBtn.onclick = () => dealerPlay();
+        controls.appendChild(hitBtn);
+        controls.appendChild(standBtn);
+        app.appendChild(controls);
+      }
+
+      if (state.gameState === "finished") {
+        const nextBtn = document.createElement("button");
+        nextBtn.textContent = "Neue Runde";
+        nextBtn.onclick = () => {
+          state.bet = 0;
+          state.deck = initialDeck();
+          state.playerHand = [];
+          state.dealerHand = [];
+          state.gameState = "betting";
+          state.message = "";
+          render();
+        };
+        app.appendChild(nextBtn);
+      }
+
+      app.appendChild(betDiv);
+    }
+
+    function startGame() {
+      state.playerHand = [state.deck.pop(), state.deck.pop()];
+      state.dealerHand = [state.deck.pop(), state.deck.pop()];
+      state.gameState = "playing";
+
+      if (getHandValue(state.playerHand) === 21) {
+        state.amount += Math.floor(state.bet * 1.5);
+        state.gameState = "finished";
+        state.message = "Blackjack! 🎉";
+      }
+      render();
+    }
+
+    function dealerPlay() {
+      while (getHandValue(state.dealerHand) < 17) {
+        state.dealerHand.push(state.deck.pop());
+      }
+      const playerV = getHandValue(state.playerHand);
+      const dealerV = getHandValue(state.dealerHand);
+      if (dealerV > 21 || playerV > dealerV) {
+        state.amount += state.bet;
+        state.message = "Du gewinnst! 🎉";
+      }
+      else if (playerV < dealerV) {
+        state.amount = Math.max(0, state.amount - state.bet);
+        state.message = "Dealer gewinnt!";
+      }
+      else {
+        state.message = "Unentschieden!";
+      }
+      state.gameState = "finished";
+      render();
+    }
+
+    // Hilfsfunktionen
+    function initialDeck() {
+      const suits = ["♠","♥","♦","♣"];
+      const values = ["A","2","3","4","5","6","7","8","9","10","J","Q","K"];
+      let deck = [];
+      suits.forEach(s => {
+        values.forEach(v => {
+          deck.push({suit: s, value: v});
+        });
+      });
+      return shuffle(deck);
+    }
+
+    function shuffle(deck) {
+      for (let i = deck.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [deck[i], deck[j]] = [deck[j], deck[i]];
+      }
+      return deck;
+    }
+
+    function getHandValue(hand) {
+      let value = 0;
+      let aces = 0;
+      hand.forEach(card => {
+        if (card.value === "A") {
+          aces++;
+          value += 11;
+        } else if (["K","Q","J"].includes(card.value)) {
+          value += 10;
+        } else {
+          value += parseInt(card.value);
+        }
+      });
+      while (value > 21 && aces > 0) {
+        value -= 10;
+        aces--;
+      }
+      return value;
+    }
+
+    function getChipSVG(val) {
+      return `<div style="width:60px;height:60px;border-radius:50%;background:#ffe04c;
+        display:flex;align-items:center;justify-content:center;font-weight:bold;
+        position:relative;">$${val}</div>`;
+    }
+
+    render();
+  </script>
+</body>
+</html>
